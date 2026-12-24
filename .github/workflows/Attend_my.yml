@@ -26,12 +26,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: 'yarn'
 
       - name: Install dependencies
         run: |
-          sed -i 's/registry.npm.taobao.org/registry.npmjs.org/g' yarn.lock
-          sed -i 's/npm.taobao.org/npmmirror.com/g' yarn.lock .npmrc .yarnrc 2>/dev/null || true
+          rm -f yarn.lock package-lock.json .npmrc .yarnrc
           yarn install --registry=https://registry.npmjs.org
 
       - name: Run
@@ -52,12 +50,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: 'yarn'
 
       - name: Install dependencies
         run: |
-          sed -i 's/registry.npm.taobao.org/registry.npmjs.org/g' yarn.lock
-          sed -i 's/npm.taobao.org/npmmirror.com/g' yarn.lock .npmrc .yarnrc 2>/dev/null || true
+          rm -f yarn.lock package-lock.json .npmrc .yarnrc
           yarn install --registry=https://registry.npmjs.org
 
       - name: Run
@@ -78,12 +74,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: 'yarn'
 
       - name: Install dependencies
         run: |
-          sed -i 's/registry.npm.taobao.org/registry.npmjs.org/g' yarn.lock
-          sed -i 's/npm.taobao.org/npmmirror.com/g' yarn.lock .npmrc .yarnrc 2>/dev/null || true
+          rm -f yarn.lock package-lock.json .npmrc .yarnrc
           yarn install --registry=https://registry.npmjs.org
 
       - name: Run
