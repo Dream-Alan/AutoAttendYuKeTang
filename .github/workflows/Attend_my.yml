@@ -29,7 +29,10 @@ jobs:
           cache: 'yarn'
 
       - name: Install dependencies
-        run: yarn
+        run: |
+          sed -i 's/registry.npm.taobao.org/registry.npmjs.org/g' yarn.lock
+          sed -i 's/npm.taobao.org/npmmirror.com/g' yarn.lock .npmrc .yarnrc 2>/dev/null || true
+          yarn install --registry=https://registry.npmjs.org
 
       - name: Run
         run: node src/index.js
@@ -52,7 +55,10 @@ jobs:
           cache: 'yarn'
 
       - name: Install dependencies
-        run: yarn
+        run: |
+          sed -i 's/registry.npm.taobao.org/registry.npmjs.org/g' yarn.lock
+          sed -i 's/npm.taobao.org/npmmirror.com/g' yarn.lock .npmrc .yarnrc 2>/dev/null || true
+          yarn install --registry=https://registry.npmjs.org
 
       - name: Run
         run: node src/index.js
@@ -75,7 +81,10 @@ jobs:
           cache: 'yarn'
 
       - name: Install dependencies
-        run: yarn
+        run: |
+          sed -i 's/registry.npm.taobao.org/registry.npmjs.org/g' yarn.lock
+          sed -i 's/npm.taobao.org/npmmirror.com/g' yarn.lock .npmrc .yarnrc 2>/dev/null || true
+          yarn install --registry=https://registry.npmjs.org
 
       - name: Run
         run: node src/index.js
