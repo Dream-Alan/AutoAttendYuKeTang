@@ -1,14 +1,7 @@
-const NodeRSA = require("node-rsa");
-const path = require("path");
-const fs = require("fs");
 const got = require("got");
 const { CookieJar } = require("tough-cookie");
 const sendNotify = require("./sendNotify");
 const moment = require("moment");
-
-const resolve = function (...args) {
-  return path.resolve(__dirname, ...args);
-};
 
 let count = 0;
 
@@ -23,13 +16,7 @@ const customGot = got.extend({
 
 const successLessons = new Set();
 
-const publicKey = fs.readFileSync(resolve("public.pem"), "utf8");
-const key = new NodeRSA(publicKey, "pkcs8-public", {
-  encryptionScheme: "pkcs1",
-});
-
 const api = {
-  login: "https://changjiang.yuketang.cn/pc/login/verify_pwd_login/",
   getOnLessonData:
     "https://changjiang.yuketang.cn/v/course_meta/on_lesson_courses",
   attendLesson: "https://changjiang.yuketang.cn/v/lesson/lesson_info_v2",
@@ -38,30 +25,33 @@ const api = {
     "https://changjiang.yuketang.cn/api/v3/classroom/on-lesson",
 };
 
-const login = async (username, password) => {
-  const body = await customGot(api.login, {
-    method: "POST",
-    json: {
-      type: "PP",
-      name: username,
-      pwd: key.encrypt(password, "base64"),
-    },
-  }).json();
-  if (!body.success) throw new Error("login failed: " + JSON.stringify(body));
+const initCookie = async (rawCookie) => {
+  const trimmed = rawCookie.trim();
+  if (trimmed.includes("=")) {
+    const parts = trimmed
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const part of parts) {
+      await cookieJar.setCookie(part, "https://changjiang.yuketang.cn");
+    }
+  } else {
+    await cookieJar.setCookie(
+      `sessionid=${trimmed}`,
+      "https://changjiang.yuketang.cn"
+    );
+  }
 };
 
 const getOnLessonInfo = async () => {
-  const {
-    data: { on_lessons: on_lessons_v2 },
-  } = await customGot(api.getOnLessonData).json();
-  const on_lessons = on_lessons_v2;
+  const res = await customGot(api.getOnLessonData).json();
+  const on_lessons = res?.data?.on_lessons;
   return on_lessons && on_lessons.length > 0 ? on_lessons : false;
 };
 
 const getOnLessonInfoV3 = async () => {
-  const {
-    data: { onLessonClassrooms },
-  } = await customGot(api.getOnLessonDataV3).json();
+  const res = await customGot(api.getOnLessonDataV3).json();
+  const onLessonClassrooms = res?.data?.onLessonClassrooms;
   return onLessonClassrooms && onLessonClassrooms.length > 0
     ? onLessonClassrooms
     : false;
@@ -117,22 +107,39 @@ const execCheckIn = async () => {
   } else {
     const nowTime = moment();
     if (nowTime.diff(startTime, "minute") > 320) {
-      sendNotify("YukeTang: End", nowTime.format("YYYY-MM-DD hh:mm:ss"));
+      sendNotify("YukeTang: End", nowTime.format("YYYY-MM-DD HH:mm:ss"));
       return;
     }
   }
   setTimeout(execCheckIn, 1000 * 20);
-  let lessonInfo = undefined;
-  let lessonInfoV3 = undefined;
+
+  let lessonInfo = false;
+  let lessonInfoV3 = false;
+
   try {
     lessonInfo = await getOnLessonInfo();
+  } catch (err) {
+    console.log(
+      "GetOnInfo V2 Failed:",
+      err.response?.statusCode || err.message,
+      err.response?.body || ""
+    );
+  }
+
+  try {
     lessonInfoV3 = await getOnLessonInfoV3();
   } catch (err) {
-    console.log("GetOnInfo Failed:", err);
+    console.log(
+      "GetOnInfo V3 Failed:",
+      err.response?.statusCode || err.message,
+      err.response?.body || ""
+    );
   }
+
   if (!lessonInfo && !lessonInfoV3) {
     return;
   }
+
   try {
     lessonInfo && lessonInfo.forEach((lesson) => attendLesson(lesson));
     lessonInfoV3 && lessonInfoV3.forEach((lesson) => attendLessonV3(lesson));
@@ -143,12 +150,12 @@ const execCheckIn = async () => {
 
 const startUp = async () => {
   const { USER_INFO } = process.env;
-  const [USERNAME, PASSWORD] = USER_INFO.split("|");
-  if (!(USERNAME && PASSWORD)) {
-    console.log("Failed: USER_INFO not provided.");
-    process.exit(0);
+  if (!USER_INFO || !USER_INFO.trim()) {
+    console.log("Failed: USER_INFO (sessionid) not provided.");
+    process.exit(1);
   }
-  await login(USERNAME, PASSWORD);
+  await initCookie(USER_INFO);
+  console.log("Cookie initialized, starting check-in loop...");
   sendNotify("YukeTang: Start", new Date().toLocaleString("zh-CN"));
   execCheckIn();
 };
