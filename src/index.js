@@ -47,7 +47,7 @@ const login = async (username, password) => {
       pwd: key.encrypt(password, "base64"),
     },
   }).json();
-  if (!body.success) throw new Error("login failed");
+  if (!body.success) throw new Error("login failed: " + JSON.stringify(body));
 };
 
 const getOnLessonInfo = async () => {
