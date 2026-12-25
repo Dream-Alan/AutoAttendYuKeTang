@@ -1,20 +1,21 @@
+const crypto = require("crypto");
 const got = require("got");
 const { CookieJar } = require("tough-cookie");
 const sendNotify = require("./sendNotify");
 const moment = require("moment");
 
 let count = 0;
+let startTime = undefined;
+let csrfToken = crypto.randomBytes(16).toString("hex");
 
 const cookieJar = new CookieJar();
-
-let startTime = undefined;
+const successLessons = new Set();
+const refusedLessons = new Set();
 
 const customGot = got.extend({
   cookieJar,
   timeout: 10000,
 });
-
-const successLessons = new Set();
 
 const api = {
   getOnLessonData:
@@ -25,14 +26,31 @@ const api = {
     "https://changjiang.yuketang.cn/api/v3/classroom/on-lesson",
 };
 
+const mpHeaders = () => ({
+  "X-Client": "miniprogram",
+  xtbz: "ykt",
+  "x-csrftoken": csrfToken,
+  xweb_xhr: "1",
+  Accept: "application/json",
+  Referer: "https://servicewechat.com/wx8648a74180c18782/32/page-frame.html",
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 MicroMessenger/7.0.20.1781(0x6700143B) NetType/WIFI MiniProgramEnv/Windows WindowsWechat/WMPF WindowsWechat(0x63090a13) UnifiedPCWindowsWechat(0xf2542035) XWEB/26513",
+});
+
 const initCookie = async (rawCookie) => {
   const trimmed = rawCookie.trim();
+  let hasCsrf = false;
+
   if (trimmed.includes("=")) {
     const parts = trimmed
       .split(";")
       .map((s) => s.trim())
       .filter(Boolean);
     for (const part of parts) {
+      if (part.toLowerCase().startsWith("csrftoken=")) {
+        csrfToken = part.split("=")[1];
+        hasCsrf = true;
+      }
       await cookieJar.setCookie(part, "https://changjiang.yuketang.cn");
     }
   } else {
@@ -41,6 +59,17 @@ const initCookie = async (rawCookie) => {
       "https://changjiang.yuketang.cn"
     );
   }
+
+  if (!hasCsrf) {
+    await cookieJar.setCookie(
+      `csrftoken=${csrfToken}`,
+      "https://changjiang.yuketang.cn"
+    );
+  }
+  await cookieJar.setCookie(
+    "django_language=zh-cn",
+    "https://changjiang.yuketang.cn"
+  );
 };
 
 const getOnLessonInfo = async () => {
@@ -50,7 +79,9 @@ const getOnLessonInfo = async () => {
 };
 
 const getOnLessonInfoV3 = async () => {
-  const res = await customGot(api.getOnLessonDataV3).json();
+  const res = await customGot(api.getOnLessonDataV3, {
+    headers: mpHeaders(),
+  }).json();
   const onLessonClassrooms = res?.data?.onLessonClassrooms;
   return onLessonClassrooms && onLessonClassrooms.length > 0
     ? onLessonClassrooms
@@ -60,42 +91,46 @@ const getOnLessonInfoV3 = async () => {
 const attendLessonV3Request = (lessonId) =>
   customGot(api.attendLessonV3, {
     method: "POST",
+    headers: mpHeaders(),
     json: {
-      source: 1,
-      lessonId,
+      source: 91,
+      lessonId: String(lessonId),
+      joinIfNotIn: true,
     },
   }).json();
 
-const attendLessonV3 = async ({ lessonId, classroomId, courseName }) => {
-  const data = await attendLessonV3Request(lessonId);
-  const { code } = data;
-  const success = code === 0;
-  if (success) {
-    console.log("Success: ", courseName);
-    if (!successLessons.has(classroomId)) {
-      sendNotify("YuKeTang: success", courseName);
-      successLessons.add(classroomId);
-    }
+const attendLessonV3 = async ({ lessonId, courseName }) => {
+  const key = String(lessonId);
+  if (successLessons.has(key) || refusedLessons.has(key)) return;
+
+  const data = await attendLessonV3Request(key);
+  if (data.code === 0) {
+    console.log("Success:", courseName);
+    successLessons.add(key);
+    sendNotify("YuKeTang: success", courseName);
   } else {
-    console.log("Error: ", data);
+    console.log("Error:", data);
+    if (data.code === 50070) {
+      refusedLessons.add(key);
+    }
     sendNotify("YukeTang: Error", JSON.stringify(data, null, 2));
   }
 };
 
 const attendLesson = async ({ lesson_id, classroom }) => {
+  const key = String(lesson_id);
+  if (successLessons.has(key)) return;
+
   const data = await customGot(api.attendLesson, {
-    searchParams: { lesson_id, source: 1 },
+    searchParams: { lesson_id: key, source: 1 },
   }).json();
   const name = classroom?.course?.name;
-  const { success } = data;
-  if (success) {
-    console.log("Success: ", name);
-    if (!successLessons.has(lesson_id)) {
-      sendNotify("YuKeTang: success", name);
-      successLessons.add(lesson_id);
-    }
+  if (data.success) {
+    console.log("Success:", name);
+    successLessons.add(key);
+    sendNotify("YuKeTang: success", name);
   } else {
-    console.log("Error: ", data);
+    console.log("Error:", data);
     sendNotify("YukeTang: Error", JSON.stringify(data, null, 2));
   }
 };
@@ -106,7 +141,7 @@ const execCheckIn = async () => {
     startTime = moment();
   } else {
     const nowTime = moment();
-    if (nowTime.diff(startTime, "minute") > 320) {
+    if (nowTime.diff(startTime, "minute") > 45) {
       sendNotify("YukeTang: End", nowTime.format("YYYY-MM-DD HH:mm:ss"));
       return;
     }
@@ -121,8 +156,7 @@ const execCheckIn = async () => {
   } catch (err) {
     console.log(
       "GetOnInfo V2 Failed:",
-      err.response?.statusCode || err.message,
-      err.response?.body || ""
+      err.response?.statusCode || err.message
     );
   }
 
@@ -131,8 +165,7 @@ const execCheckIn = async () => {
   } catch (err) {
     console.log(
       "GetOnInfo V3 Failed:",
-      err.response?.statusCode || err.message,
-      err.response?.body || ""
+      err.response?.statusCode || err.message
     );
   }
 
@@ -140,11 +173,31 @@ const execCheckIn = async () => {
     return;
   }
 
-  try {
-    lessonInfo && lessonInfo.forEach((lesson) => attendLesson(lesson));
-    lessonInfoV3 && lessonInfoV3.forEach((lesson) => attendLessonV3(lesson));
-  } catch (err) {
-    console.log("Attend Failed:", err);
+  if (lessonInfoV3) {
+    for (const lesson of lessonInfoV3) {
+      try {
+        await attendLessonV3(lesson);
+      } catch (err) {
+        console.log(
+          "Attend V3 Failed:",
+          err.response?.statusCode || err.message,
+          err.response?.body || ""
+        );
+      }
+    }
+  }
+
+  if (lessonInfo) {
+    for (const lesson of lessonInfo) {
+      try {
+        await attendLesson(lesson);
+      } catch (err) {
+        console.log(
+          "Attend V2 Failed:",
+          err.response?.statusCode || err.message
+        );
+      }
+    }
   }
 };
 
